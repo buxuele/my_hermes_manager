@@ -127,6 +127,14 @@ apps 每项字段：
 python3 -m unittest discover -s tests -v
 ```
 
+界面几何自检，需要 node 22 以上与本机 Google Chrome：
+
+```
+node tests/check_ui.mjs
+```
+
+脚本会在 8960 私有端口起临时服务与无头 Chrome，量 1280、1600、390 三个宽度下的顶栏宽度、页签居中、重叠、图片列数与消息页侧栏，任何一项不对就以非零码退出。
+
 ## 已知限制
 
 1. 同步时把图片与 markdown 附件硬链接进 media_archive，缓存清理后历史消息仍能打开；升级前就被删掉的图补不回，显示「图片已失效」。
