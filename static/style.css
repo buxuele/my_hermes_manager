@@ -580,9 +580,9 @@ body[data-view="apps"] .main { max-width: 1120px; }
 
 /* ---------- 图片墙 ---------- */
 
-body.board .sidebar { display: none; }
-body.board .shell { grid-template-columns: minmax(0, 1fr); max-width: none; }
-body.board .main { max-width: none; padding: 22px 32px 120px; }
+body.board-view .sidebar { display: none; }
+body.board-view .shell { grid-template-columns: minmax(0, 1fr); max-width: none; }
+body.board-view .main { max-width: none; padding: 22px 32px 120px; }
 
 .board { display: flex; align-items: flex-start; gap: 16px; }
 .board-col { flex: 1 1 0; min-width: 0; }
@@ -1097,7 +1097,7 @@ mark {
 
 @media (max-width: 1080px) {
   .board { gap: 12px; }
-  body.board .main { padding: 18px 20px 104px; }
+  body.board-view .main { padding: 18px 20px 104px; }
   .shell { grid-template-columns: 1fr; }
   .tabs { position: static; transform: none; margin-left: auto; }
   .sidebar {

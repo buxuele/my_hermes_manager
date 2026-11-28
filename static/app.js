@@ -1037,7 +1037,7 @@ async function copyText(text) {
 
 function showView() {
   document.body.dataset.view = state.view;
-  document.body.classList.toggle('board', state.view === 'board');
+  document.body.classList.toggle('board-view', state.view === 'board');
   $('viewFeed').classList.toggle('hidden', state.view !== 'feed' && state.view !== 'board');
   $('viewJobs').classList.toggle('hidden', state.view !== 'jobs');
   $('viewApps').classList.toggle('hidden', state.view !== 'apps');
