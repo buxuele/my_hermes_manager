@@ -23,7 +23,6 @@ const state = {
   ctxTarget: null,
   deletedOpen: false,
   syncing: false,
-  confirmJob: '',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -701,15 +700,46 @@ function renderTimeline(data) {
   }
   let html = '';
   let lastDay = '';
+  let silentGroup = null;
+
+  const flushSilent = () => {
+    if (!silentGroup) return;
+    const g = silentGroup;
+    silentGroup = null;
+    const time = g.count === 1 ? g.start : `${g.end}–${g.start}`;
+    html += `<div class="silent-row" title="这些轮次执行成功但没有输出">
+      <span class="sr-time">${time}</span>
+      <span class="sr-job">${esc(g.job)}</span>
+      <span class="sr-count">静默 ${g.count} 轮</span>
+    </div>`;
+  };
+
   for (const m of data.items) {
     const key = dayKey(m.run_at);
     if (key !== lastDay) {
+      flushSilent();
       html += `<div class="day-mark">${dayLabel(key)}</div>`;
       lastDay = key;
     }
+    if (m.silent) {
+      if (!silentGroup || silentGroup.job !== m.job_name || silentGroup.day !== key) {
+        flushSilent();
+        silentGroup = {
+          job: m.job_name,
+          start: fmtClock(m.run_at),
+          end: fmtClock(m.run_at),
+          count: 1,
+          day: key,
+        };
+      } else {
+        silentGroup.count += 1;
+        silentGroup.end = fmtClock(m.run_at);
+      }
+      continue;
+    }
+    flushSilent();
     const cls = ['msg'];
     if (m.unread) cls.push('unread');
-    if (m.silent) cls.push('silent');
     const body = m.body ? renderMarkdown(m.body) : '<p class="none">本轮无输出</p>';
     html += `
       <article class="${cls.join(' ')}" data-id="${m.id}" id="msg-${m.id}">
@@ -722,6 +752,7 @@ function renderTimeline(data) {
         <div class="msg-body">${body}${mediaHtml(m.media, m)}</div>
       </article>`;
   }
+  flushSilent();
   el.innerHTML = html;
   state.focusIdx = -1;
   decorateTimeline();
@@ -980,26 +1011,8 @@ function closeLightbox() {
 
 /* ---------- 已读确认 ---------- */
 
-function openConfirm() {
-  const job = state.jobs.find((j) => j.id === state.job);
-  const count = state.job ? (job ? job.unread || 0 : 0) : (state.stats.unread || 0);
-  if (!count) return;
-  state.confirmJob = state.job;
-  $('modalText').textContent = state.job
-    ? `${job ? job.name : '这个任务'}的 ${count} 条消息将不再显示未读标记。`
-    : `${count} 条消息将不再显示未读标记。`;
-  $('modalMask').classList.remove('hidden');
-  $('modalCancel').focus();
-}
-
-function closeConfirm() {
-  $('modalMask').classList.add('hidden');
-  state.confirmJob = '';
-}
-
-async function doRead() {
-  const job = state.confirmJob;
-  closeConfirm();
+async function markRead() {
+  const job = state.job;
   try {
     const data = await api('/api/read', {
       method: 'POST',
@@ -1140,10 +1153,7 @@ function bind() {
     applyTheme(document.documentElement.dataset.theme === 'gray' ? 'brand' : 'gray', true);
   };
   $('syncBtn').onclick = manualSync;
-  $('fab').onclick = openConfirm;
-  $('modalCancel').onclick = closeConfirm;
-  $('modalOk').onclick = doRead;
-  $('modalMask').onclick = (e) => { if (e.target === $('modalMask')) closeConfirm(); };
+  $('fab').onclick = markRead;
 
   $('drawerClose').onclick = closeDrawer;
   $('mask').onclick = closeDrawer;
@@ -1234,7 +1244,6 @@ function bind() {
     const typing = tag === 'input' || tag === 'textarea' || e.target.isContentEditable;
     if (e.key === 'Escape') {
       if (!$('ctxMenu').classList.contains('hidden')) return closeCtxMenu();
-      if (!$('modalMask').classList.contains('hidden')) return closeConfirm();
       if (!$('lightbox').classList.contains('hidden')) return closeLightbox();
       if ($('drawer').classList.contains('open')) return closeDrawer();
       return;

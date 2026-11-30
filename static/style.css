@@ -79,7 +79,7 @@ html, body {
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 
 a { color: inherit; text-decoration: none; }
-a:hover { text-decoration: underline; text-underline-offset: 3px; }
+a:hover { text-decoration: none; }
 
 button, input, select { font-family: inherit; font-size: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -496,8 +496,8 @@ body[data-view="apps"] .main { max-width: 1120px; }
 .msg-body h3 { font-size: 18px; }
 .msg-body h4 { font-size: 16px; }
 .msg-body strong { color: var(--ink); font-weight: 600; }
-.msg-body a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--brand-line); text-underline-offset: 3px; }
-.msg-body a:hover { color: var(--brand); text-decoration-color: var(--brand); }
+.msg-body a { color: var(--brand); text-decoration: none; }
+.msg-body a:hover { color: var(--brand-hover); }
 .msg-body ul, .msg-body ol { margin: 0 0 10px; padding-left: 22px; }
 .msg-body li { margin: 4px 0; }
 .msg-body code {
@@ -644,6 +644,27 @@ body.board-view .main { max-width: none; padding: 22px 32px 120px; }
   color: var(--ink-dim);
 }
 .ctx-item:hover { background: var(--brand-soft); color: var(--brand); }
+
+.silent-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 2px;
+  margin-bottom: 6px;
+  border-bottom: 1px dashed var(--line-soft);
+  font-size: 13px;
+  color: var(--muted);
+}
+.silent-row .sr-time { font-family: var(--font-mono); white-space: nowrap; }
+.silent-row .sr-job {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.silent-row .sr-count { white-space: nowrap; }
 
 /* ---------- 分页 ---------- */
 
@@ -855,7 +876,7 @@ body.board-view .main { max-width: none; padding: 22px 32px 120px; }
   color: var(--brand);
   text-align: left;
 }
-.more-btn:hover { text-decoration: underline; }
+.more-btn:hover { color: var(--brand-hover); }
 
 mark {
   background: #bfe0ff;
@@ -1072,26 +1093,6 @@ mark {
 }
 
 /* ---------- 弹窗 ---------- */
-
-.modal-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 95;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: rgba(31, 31, 36, 0.42);
-}
-.modal {
-  width: min(400px, 100%);
-  background: var(--paper);
-  border-radius: 12px;
-  padding: 22px 24px 18px;
-  box-shadow: 0 24px 60px rgba(31, 31, 36, 0.24);
-}
-.modal h2 { margin: 0 0 8px; font-size: 19px; font-weight: 600; }
-.modal p { margin: 0 0 20px; font-size: 15px; color: var(--muted); line-height: 1.7; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 .hidden { display: none !important; }
 
