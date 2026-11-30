@@ -37,17 +37,17 @@ if [[ -f "$STATE" ]]; then
 fi
 
 if [[ "$STATE_PID" != "0" ]] && kill -0 "$STATE_PID" 2>/dev/null && ps -p "$STATE_PID" -o command= 2>/dev/null | grep -q "server.py"; then
-  for _ in {1..20}; do
-    CODE="$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:$STATE_PORT/health" 2>/dev/null)"
-    if [[ "$CODE" == "200" ]]; then
-      log "总台已在运行：http://127.0.0.1:$STATE_PORT/（进程 $STATE_PID）"
-      open "http://127.0.0.1:$STATE_PORT/"
-      exit 0
-    fi
-    sleep 0.2
+  # 本项目旧实例：先按进程号停掉，再起新的，保证跑的是最新代码。
+  log "停掉旧实例 $STATE_PID，改跑最新代码"
+  kill "$STATE_PID" 2>/dev/null
+  for _ in {1..40}; do
+    kill -0 "$STATE_PID" 2>/dev/null || break
+    sleep 0.25
   done
-  log "已有进程 $STATE_PID 但健康检查未通过，看 logs/server.log"
-  exit 1
+  if kill -0 "$STATE_PID" 2>/dev/null; then
+    log "旧实例 $STATE_PID 没有退出，先手动处理后重试"
+    exit 1
+  fi
 fi
 
 rm -f "$STATE"

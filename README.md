@@ -24,7 +24,7 @@ cd my_hermes_manager
 ./just_run.sh
 ```
 
-脚本会拉起服务、探测端口、打开页面，已经运行时只打开页面并退出。
+脚本会拉起服务、探测端口、打开页面；重复启动时先停掉本项目旧实例，再起新的，保证跑的是最新代码。
 默认端口 8970，被占用时自动顺延，真实地址写在 .hub_state.json。
 
 首次启动会安装 launchd 后台同步 com.fanchuang.hermes-hub-sync，每 5 分钟同步一次。
