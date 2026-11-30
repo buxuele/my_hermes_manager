@@ -78,6 +78,7 @@ const PROBE = `(() => {
     actionsLeft: actions.left,
     scrollW: document.documentElement.scrollWidth,
     cols: document.querySelectorAll('.board-col').length,
+    pinNames: [...document.querySelectorAll('.pin')].map((p) => { try { return JSON.parse(p.dataset.ctx).path.split('/').pop(); } catch (e) { return ''; } }),
     msgs: document.querySelectorAll('.msg').length,
     sidebar: getComputedStyle(q('.sidebar')).display,
     active: (q('.tab.active') || {}).innerText || ''
@@ -114,6 +115,8 @@ async function scene(name, { width, height, mobile, hash, expect }) {
   if (m.tabsPos !== 'absolute' && m.brandBottom > m.tabsTop + 1) fail(name, `品牌下缘 ${Math.round(m.brandBottom)} 压到页签上缘 ${Math.round(m.tabsTop)}`);
   if (m.brandRight > m.actionsLeft + 1) fail(name, `品牌右缘 ${Math.round(m.brandRight)} 压到操作区左缘 ${Math.round(m.actionsLeft)}`);
   if (expect.cols && m.cols !== expect.cols) fail(name, `列数应 ${expect.cols}，实际 ${m.cols}`);
+  const dups = m.pinNames.filter((n, i) => n && m.pinNames.indexOf(n) !== i);
+  if (expect.cols && dups.length) fail(name, `图片墙出现重复图片：${dups[0]} 共 ${dups.length} 张`);
   if (expect.msgs && m.msgs < 1) fail(name, '列表没有消息');
   if (expect.sidebar && m.sidebar === 'none') fail(name, '消息页侧栏不应隐藏');
   if (expect.active && m.active !== expect.active) fail(name, `当前页签应 ${expect.active}，实际 ${m.active}`);

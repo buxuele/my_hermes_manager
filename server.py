@@ -325,6 +325,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/messages":
             return self.api_messages(qs)
+        if path == "/api/board":
+            return self.api_board(qs)
         if path == "/api/overview":
             return self.api_overview()
         if path == "/api/apps":
@@ -389,6 +391,19 @@ class Handler(BaseHTTPRequestHandler):
                 conn, page=page, size=size, job_id=job_id, q=q, only_unread=unread,
                 include_silent=silent, until=until, anchor=anchor,
             )
+            data["stats"] = hub.stats(conn)
+            return self.send_json(data)
+        finally:
+            conn.close()
+
+    def api_board(self, qs):
+        page = int_param(qs, "page", 1, 1, 100000)
+        size = int_param(qs, "size", 30, 1, 100)
+        job_id = (qs.get("job") or [""])[0]
+        q = (qs.get("q") or [""])[0].strip()
+        conn = hub.connect()
+        try:
+            data = hub.query_board(conn, page=page, size=size, job_id=job_id, q=q)
             data["stats"] = hub.stats(conn)
             return self.send_json(data)
         finally:

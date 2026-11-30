@@ -629,42 +629,38 @@ function mediaHtml(media, m) {
   return `${figs ? `<div class="media-grid">${figs}</div>` : ''}${chips ? `<div class="media-docs">${chips}</div>` : ''}`;
 }
 
-let boardItems = [];
+let boardPins = [];
+let boardMeta = null;
 
 function boardColumns() {
   const byWidth = Math.floor((window.innerWidth - 64) / 240);
   return Math.max(2, Math.min(6, byWidth));
 }
 
-function renderBoard(items) {
-  boardItems = items;
+function renderBoard(pins, meta) {
+  boardPins = pins;
+  boardMeta = meta;
   renderBoardCols();
-  renderPager(boardPagerData);
+  renderPager(meta);
 }
 
 function renderBoardCols() {
   const el = $('timeline');
   const cols = boardColumns();
   const buckets = Array.from({ length: cols }, () => '');
-  let n = 0;
-  for (const m of boardItems) {
-    m.media.forEach((p, idx) => {
-      if (!IMAGE_RE.test(p)) return;
-      const ctx = imageCtx(m, idx);
-      const dataCtx = esc(JSON.stringify({ path: p, title: ctx.title, url: ctx.url }));
-      const img = ctx.ok
-        ? `<img loading="lazy" decoding="async" src="/media?path=${encodeURIComponent(p)}" alt="">`
-        : '';
-      buckets[n % cols] += `<figure class="pin${m.unread ? ' unread' : ''}${ctx.ok ? '' : ' miss'}" ${ctxAttrs(m, idx)}>
+  boardPins.forEach((pin, n) => {
+    const ctx = { path: pin.path, title: pin.title, url: pin.url, ok: !pin.missing };
+    const img = pin.missing
+      ? ''
+      : `<img loading="lazy" decoding="async" src="/media?path=${encodeURIComponent(pin.path)}" alt="">`;
+    buckets[n % cols] += `<figure class="pin${pin.unread ? ' unread' : ''}${pin.missing ? ' miss' : ''}" data-ctx="${esc(JSON.stringify(ctx))}">
         ${img}
         <figcaption>
-          <span class="pin-title">${esc(ctx.title || m.job_name)}</span>
-          <span class="pin-time">${fmtClock(m.run_at)}</span>
+          <span class="pin-title">${esc(pin.title || pin.job_name)}</span>
+          <span class="pin-time">${fmtClock(pin.run_at)}</span>
         </figcaption>
       </figure>`;
-      n += 1;
-    });
-  }
+  });
   el.innerHTML = '<div class="board">' +
     buckets.map((h) => `<div class="board-col">${h}</div>`).join('') + '</div>';
   el.querySelectorAll('.pin img').forEach((img) => {
@@ -676,14 +672,12 @@ function renderBoardCols() {
     });
     img.addEventListener('click', () => openLightbox(img.src, ctx));
   });
-  renderPager(boardPagerData);
 }
 
 function renderTimeline(data) {
   const el = $('timeline');
   if (state.view === 'board') {
-    boardPagerData = data;
-    renderBoard(data.items);
+    renderBoard(data.items, data);
     return;
   }
   if (!data.items.length) {
@@ -700,7 +694,7 @@ function renderTimeline(data) {
         loadMessages();
       };
     } else {
-      el.innerHTML = `<div class="empty"><span class="big">没有消息</span></div>`;
+      el.innerHTML = `<div class="empty"><span class="big">${state.view === 'board' ? '没有图片' : '没有消息'}</span></div>`;
     }
     $('pager').innerHTML = '';
     return;
@@ -817,12 +811,13 @@ function pageNumbers(page, pages) {
 function renderPager(data) {
   const pager = $('pager');
   if (!data.total) { pager.innerHTML = ''; return; }
+  const unit = data.unit || '条';
   const btns = pageNumbers(data.page, data.pages).map((n) => {
     if (n === '…') return '<span class="pg-gap">…</span>';
     return `<button class="pg ${n === data.page ? 'on' : ''}" data-page="${n}">${n}</button>`;
   }).join('');
   pager.innerHTML = `
-    <span>共 ${data.total} 条 · 第 ${data.page} / ${data.pages} 页</span>
+    <span>共 ${data.total} ${unit} · 第 ${data.page} / ${data.pages} 页</span>
     <div class="pager-btns">
       <button class="pg" data-page="${data.page - 1}" ${data.page <= 1 ? 'disabled' : ''}>上一页</button>
       ${btns}
@@ -851,14 +846,18 @@ async function loadMessages() {
     el.innerHTML = '<div class="skeleton"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>';
   }
   el.setAttribute('aria-busy', 'true');
+  const isBoard = state.view === 'board';
   const qs = new URLSearchParams({
     page: state.page, size: state.size, job: state.job, q: state.q,
-    unread: state.unread ? '1' : '0', silent: state.silent ? '1' : '0',
   });
-  if (state.until) qs.set('until', String(state.until));
-  if (state.msg && state.anchorPending) qs.set('anchor', state.msg);
+  if (!isBoard) {
+    qs.set('unread', state.unread ? '1' : '0');
+    qs.set('silent', state.silent ? '1' : '0');
+    if (state.until) qs.set('until', String(state.until));
+    if (state.msg && state.anchorPending) qs.set('anchor', state.msg);
+  }
   try {
-    const data = await api('/api/messages?' + qs.toString());
+    const data = await api((isBoard ? '/api/board?' : '/api/messages?') + qs.toString());
     if (seq !== state.reqSeq) return;
     const anchored = state.msg && state.anchorPending;
     if (anchored) {
@@ -866,7 +865,7 @@ async function loadMessages() {
       state.anchorPending = false;
       writeUrl('replace');
     }
-    if (!state.until && data.page === 1 && data.items.length) {
+    if (!isBoard && !state.until && data.page === 1 && data.items.length) {
       state.until = data.items[0].run_ts;
     }
     state.stats = data.stats;

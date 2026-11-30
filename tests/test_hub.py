@@ -37,13 +37,13 @@ SILENT = """# Cron Job: 商机雷达
 """
 
 
-def add_message(conn, mid, job_id, name, ts, silent, body):
+def add_message(conn, mid, job_id, name, ts, silent, body, media=None):
     run_at = datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
     conn.execute(
         """INSERT INTO messages
            (id, job_id, job_name, run_at, run_ts, mode, silent, body, media, source_path)
-           VALUES(?, ?, ?, ?, ?, '', ?, ?, '[]', 'test')""",
-        (mid, job_id, name, run_at, ts, silent, body),
+           VALUES(?, ?, ?, ?, ?, '', ?, ?, ?, 'test')""",
+        (mid, job_id, name, run_at, ts, silent, body, json.dumps(media or [])),
     )
     conn.commit()
 
@@ -331,6 +331,25 @@ class HubTest(unittest.TestCase):
             self.assertTrue(json.loads(row["media"])[0].startswith(hub.ARCHIVE_DIR))
         finally:
             hub.ARCHIVE_DIR = old_dir
+
+    def test_board_dedupes_images(self):
+        now = datetime(2026, 10, 28, 12, 0, 0).timestamp()
+        add_message(self.conn, "new", "job-a", "r/pics", now, 0,
+                    "[1. 新重复](https://r/1)\n[2. 只出现一次](https://r/2)",
+                    ["/img/dup.jpeg", "/img/only2.jpeg"])
+        add_message(self.conn, "old", "job-a", "r/pics", now - 3600, 0,
+                    "[1. 老重复](https://r/3)\n[2. 另一张](https://r/4)",
+                    ["/img/dup.jpeg", "/img/only1.jpeg"])
+        data = hub.query_board(self.conn, size=10)
+        self.assertEqual(data["total"], 3)
+        names = [p["name"] for p in data["items"]]
+        self.assertEqual(names, ["dup.jpeg", "only2.jpeg", "only1.jpeg"])
+        self.assertEqual(data["items"][0]["title"], "新重复")
+        self.assertEqual(data["items"][0]["url"], "https://r/1")
+        self.assertEqual(data["items"][0]["run_at"], "2026-10-28 12:00:00")
+        paged = hub.query_board(self.conn, page=2, size=2)
+        self.assertEqual(paged["page"], 2)
+        self.assertEqual([p["name"] for p in paged["items"]], ["only1.jpeg"])
 
 
 if __name__ == "__main__":

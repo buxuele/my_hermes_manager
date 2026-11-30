@@ -33,6 +33,8 @@ DB_FILE = os.path.join(HERE, "hub.db")
 APPS_FILE = os.path.join(HERE, "apps.json")
 ARCHIVE_DIR = os.path.join(HERE, "media_archive")
 ARCHIVE_SUFFIX = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".md"}
+IMAGE_SUFFIX = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
+LINK_RE = re.compile(r"\[(\d+)[.、]\s*([^\]]+)\]\((https?://[^)\s]+)\)")
 
 HEADER_JOB = re.compile(r"^#\s*Cron Job:\s*(.+?)\s*$", re.M)
 HEADER_KV = re.compile(r"^\*\*([A-Za-z ]+):\*\*\s*(.*?)\s*$", re.M)
@@ -656,6 +658,72 @@ def query_messages(
         "items": items, "total": total, "page": page, "size": size, "pages": pages,
         "silent_total": silent_total, "until": until,
     }
+
+
+def query_board(conn, page=1, size=30, job_id="", q=""):
+    """图片墙：每张图只出现一次，重复帖按最新一条保留。"""
+    where = ["silent = 0"]
+    params = []
+    if job_id:
+        where.append("job_id = ?")
+        params.append(job_id)
+    if q:
+        where.append("(body LIKE ? ESCAPE '\\' OR job_name LIKE ? ESCAPE '\\')")
+        pat = like_pattern(q)
+        params.extend([pat, pat])
+    rows = conn.execute(
+        f"""SELECT id, job_id, job_name, run_at, run_ts, body, media, silent
+            FROM messages WHERE {' AND '.join(where)}
+            ORDER BY run_ts DESC, id DESC""",
+        params,
+    ).fetchall()
+
+    global_mark = read_watermark(conn)
+    job_marks = {}
+    for row in conn.execute("SELECT key, value FROM state WHERE key LIKE 'read_job_%'"):
+        try:
+            job_marks[row["key"][len("read_job_"):]] = float(row["value"])
+        except ValueError:
+            continue
+
+    seen_names = set()
+    pins = []
+    for r in rows:
+        media = json.loads(r["media"] or "[]")
+        links = LINK_RE.findall(r["body"] or "")
+        mark = max(global_mark, job_marks.get(r["job_id"], 0))
+        for idx, path in enumerate(media):
+            if os.path.splitext(path)[1].lower() not in IMAGE_SUFFIX:
+                continue
+            name = os.path.basename(path)
+            if name in seen_names:
+                continue
+            seen_names.add(name)
+            hit = links[idx] if idx < len(links) else None
+            pins.append(
+                {
+                    "key": f"{r['id']}-{idx}",
+                    "msg_id": r["id"],
+                    "path": path,
+                    "name": name,
+                    "title": hit[1].strip() if hit else "",
+                    "url": hit[2] if hit else "",
+                    "job_name": r["job_name"],
+                    "run_at": r["run_at"],
+                    "unread": r["run_ts"] > mark,
+                    "missing": False,
+                }
+            )
+
+    total = len(pins)
+    size = max(1, min(int(size), 100))
+    pages = max(1, (total + size - 1) // size)
+    page = max(1, min(int(page), pages))
+    start = (page - 1) * size
+    items = pins[start:start + size]
+    for pin in items:
+        pin["missing"] = not os.path.isfile(pin["path"])
+    return {"items": items, "total": total, "page": page, "pages": pages, "size": size, "unit": "张"}
 
 
 def stats(conn):
