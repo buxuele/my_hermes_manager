@@ -695,6 +695,9 @@ def query_board(conn, page=1, size=30, job_id="", q=""):
         for idx, path in enumerate(media):
             if os.path.splitext(path)[1].lower() not in IMAGE_SUFFIX:
                 continue
+            if not os.path.isfile(path):
+                # 文件已经丢了就不上墙，分页总数也只算能打开的图。
+                continue
             name = os.path.basename(path)
             if name in seen_names:
                 continue
@@ -721,8 +724,6 @@ def query_board(conn, page=1, size=30, job_id="", q=""):
     page = max(1, min(int(page), pages))
     start = (page - 1) * size
     items = pins[start:start + size]
-    for pin in items:
-        pin["missing"] = not os.path.isfile(pin["path"])
     return {"items": items, "total": total, "page": page, "pages": pages, "size": size, "unit": "张"}
 
 

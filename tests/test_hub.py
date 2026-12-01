@@ -334,12 +334,18 @@ class HubTest(unittest.TestCase):
 
     def test_board_dedupes_images(self):
         now = datetime(2026, 10, 28, 12, 0, 0).timestamp()
+        dup = os.path.join(self.tmp, "dup.jpeg")
+        only1 = os.path.join(self.tmp, "only1.jpeg")
+        only2 = os.path.join(self.tmp, "only2.jpeg")
+        for path in (dup, only1, only2):
+            with open(path, "wb") as fh:
+                fh.write(b"img")
         add_message(self.conn, "new", "job-a", "r/pics", now, 0,
                     "[1. 新重复](https://r/1)\n[2. 只出现一次](https://r/2)",
-                    ["/img/dup.jpeg", "/img/only2.jpeg"])
+                    [dup, only2])
         add_message(self.conn, "old", "job-a", "r/pics", now - 3600, 0,
                     "[1. 老重复](https://r/3)\n[2. 另一张](https://r/4)",
-                    ["/img/dup.jpeg", "/img/only1.jpeg"])
+                    [dup, only1])
         data = hub.query_board(self.conn, size=10)
         self.assertEqual(data["total"], 3)
         names = [p["name"] for p in data["items"]]

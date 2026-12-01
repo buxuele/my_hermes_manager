@@ -617,8 +617,10 @@ function figHtml(m, idx, cls) {
 
 function mediaHtml(media, m) {
   if (!media || !media.length) return '';
-  const imgs = media.map((p, i) => ({ p, i })).filter((x) => IMAGE_RE.test(x.p));
-  const docs = media.filter((p) => !IMAGE_RE.test(p));
+  const missing = m.media_missing || [];
+  const imgs = media.map((p, i) => ({ p, i }))
+    .filter((x) => IMAGE_RE.test(x.p) && !missing[x.i]);
+  const docs = media.filter((p, i) => !IMAGE_RE.test(p) && !missing[i]);
   const figs = imgs.map((x) => figHtml(m, x.i, 'thumb')).join('');
   const chips = docs.map((p) => {
     const name = p.split('/').pop();
@@ -648,6 +650,7 @@ function renderBoardCols() {
   const cols = boardColumns();
   const buckets = Array.from({ length: cols }, () => '');
   boardPins.forEach((pin, n) => {
+    if (pin.missing) return;
     const ctx = { path: pin.path, title: pin.title, url: pin.url, ok: !pin.missing };
     const img = pin.missing
       ? ''
