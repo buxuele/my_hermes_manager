@@ -357,7 +357,7 @@ class HubTest(unittest.TestCase):
         self.assertEqual(paged["page"], 2)
         self.assertEqual([p["name"] for p in paged["items"]], ["only1.jpeg"])
 
-        hub.toggle_favorite(self.conn, "dup.jpeg", dup, on=True)
+        hub.toggle_favorite(self.conn, dup, name="dup.jpeg", on=True)
         marked = hub.query_board(self.conn, size=10)
         self.assertTrue(marked["items"][0]["favorited"])
         self.assertFalse(marked["items"][1]["favorited"])
@@ -367,20 +367,33 @@ class HubTest(unittest.TestCase):
         with open(path, "wb") as fh:
             fh.write(b"img")
         self.assertTrue(hub.toggle_favorite(
-            self.conn, "fav.jpeg", path, title="标题", url="https://r/1",
+            self.conn, path, name="fav.jpeg", title="标题", url="https://r/1",
             job_name="r/pics", run_at="2026-10-27 00:00:00", on=True))
-        self.assertEqual(hub.favorite_names(self.conn), ["fav.jpeg"])
+        self.assertEqual(hub.favorite_paths(self.conn), [path])
         data = hub.query_favorites(self.conn)
         self.assertEqual(data["total"], 1)
         self.assertEqual(data["unit"], "张")
         self.assertEqual(data["items"][0]["title"], "标题")
         self.assertTrue(data["items"][0]["favorited"])
-        self.assertFalse(hub.toggle_favorite(self.conn, "fav.jpeg", path, on=False))
+        self.assertFalse(hub.toggle_favorite(self.conn, path, on=False))
         self.assertEqual(hub.query_favorites(self.conn)["total"], 0)
 
+        # 同名不同路径互不影响；文件丢失的收藏仍然列出，标记 missing。
+        os.makedirs(os.path.join(self.tmp, "b"), exist_ok=True)
+        path2 = os.path.join(self.tmp, "b", "fav.jpeg")
+        with open(path2, "wb") as fh:
+            fh.write(b"img2")
+        hub.toggle_favorite(self.conn, path, name="fav.jpeg", on=True)
+        hub.toggle_favorite(self.conn, path2, name="fav.jpeg", on=True)
+        self.assertEqual(hub.query_favorites(self.conn)["total"], 2)
+
         gone = os.path.join(self.tmp, "gone.jpeg")
-        hub.toggle_favorite(self.conn, "gone.jpeg", gone, on=True)
-        self.assertEqual(hub.query_favorites(self.conn)["total"], 0)
+        hub.toggle_favorite(self.conn, gone, name="gone.jpeg", on=True)
+        listed = hub.query_favorites(self.conn)
+        self.assertEqual(listed["total"], 3)
+        missing = [it for it in listed["items"] if it["missing"]]
+        self.assertEqual(len(missing), 1)
+        self.assertEqual(missing[0]["name"], "gone.jpeg")
 
 
 if __name__ == "__main__":

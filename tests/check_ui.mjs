@@ -82,6 +82,15 @@ const PROBE = `(() => {
     scrollW: document.documentElement.scrollWidth,
     cols: document.querySelectorAll('.board-col').length,
     pinNames: [...document.querySelectorAll('.pin')].map((p) => { try { return JSON.parse(p.dataset.ctx).path.split('/').pop(); } catch (e) { return ''; } }),
+    page: state.page,
+    pages: (() => {
+      const t = document.querySelector('#pager').innerText;
+      const parts = t.split(' / ');
+      return parts.length > 1 ? Number(parts[1].split(' ')[0]) || 0 : 0;
+    })(),
+    hash: location.hash,
+    chipUnread: getComputedStyle(document.querySelector('#chipUnread')).display,
+    chipSilent: getComputedStyle(document.querySelector('#chipSilent')).display,
     msgs: document.querySelectorAll('.msg').length,
     sidebar: getComputedStyle(q('.sidebar')).display,
     active: (q('.tab.active') || {}).innerText || ''
@@ -124,6 +133,8 @@ async function scene(name, { width, height, mobile, hash, expect }) {
   if (expect.cols && dups.length) fail(name, `图片墙出现重复图片：${dups[0]} 共 ${dups.length} 张`);
   if (expect.cols && m.favs !== m.pinNames.length) fail(name, `爱心按钮应 ${m.pinNames.length} 个，实际 ${m.favs}`);
   if (expect.pinsMin && m.pinNames.length < expect.pinsMin) fail(name, `收藏页至少应有 ${expect.pinsMin} 张，实际 ${m.pinNames.length}`);
+  if (expect.hideChips && (m.chipUnread !== 'none' || m.chipSilent !== 'none')) fail(name, '图片页签不应显示未读与静默筛选');
+  if (expect.clamped && (m.page !== m.pages || m.hash.includes('page=999'))) fail(name, `越界页未回写：page ${m.page}/${m.pages} ${m.hash}`);
   if (expect.msgs && m.msgs < 1) fail(name, '列表没有消息');
   if (expect.sidebar && m.sidebar === 'none') fail(name, '消息页侧栏不应隐藏');
   if (expect.active && m.active !== expect.active) fail(name, `当前页签应 ${expect.active}，实际 ${m.active}`);
@@ -217,23 +228,35 @@ async function main() {
   const scenes = [];
   scenes.push(['1280 图片页签', await scene('1280 图片页签', {
     width: 1280, height: 900, hash: `view=board&job=${pics}`,
-    expect: { rows: true, tabsCentered: true, cols: 5, active: '图片', tabs: 5 },
+    expect: { rows: true, tabsCentered: true, cols: 5, active: '图片', tabs: 5, hideChips: true },
   })]);
   await evaluate("document.querySelector('.pin-fav').click()");
   await sleep(700);
   const favOn = await evaluate("Boolean(document.querySelector('.pin-fav.on'))");
   if (!favOn) fail('1280 图片页签', '点击爱心后没有点亮收藏状态');
+  // 灯箱爱心：打开第一张图，确认收藏状态同步
+  await evaluate("document.querySelector('.pin:not(.miss) img').click()");
+  await waitFor("document.querySelector('#lbFav') && !document.querySelector('#lightbox').classList.contains('hidden')", '灯箱打开');
+  const lbOn = await evaluate("document.querySelector('#lbFav').classList.contains('on')");
+  if (!lbOn) fail('1280 图片页签', '灯箱里的爱心没有同步收藏状态');
+  await evaluate("document.querySelector('#lightboxClose').click()");
+
+  scenes.push(['1280 越界页', await scene('1280 越界页', {
+    width: 1280, height: 900, hash: `view=board&job=${pics}&page=999`,
+    expect: { rows: true, tabsCentered: true, cols: 5, active: '图片', hideChips: true, clamped: true },
+  })]);
+
   scenes.push(['1280 收藏页', await scene('1280 收藏页', {
     width: 1280, height: 900, hash: 'view=favorites',
     expect: { rows: true, tabsCentered: true, cols: 5, active: '收藏', pinsMin: 1 },
   })]);
   scenes.push(['1600 图片页签', await scene('1600 图片页签', {
     width: 1600, height: 900, hash: `view=board&job=${pics}`,
-    expect: { rows: true, tabsCentered: true, cols: 6, active: '图片' },
+    expect: { rows: true, tabsCentered: true, cols: 6, active: '图片', hideChips: true },
   })]);
   scenes.push(['390 图片页签', await scene('390 图片页签', {
     width: 390, height: 844, mobile: true, hash: `view=board&job=${pics}`,
-    expect: { rows: true, cols: 2, active: '图片' },
+    expect: { rows: true, cols: 2, active: '图片', hideChips: true },
   })]);
   scenes.push(['1280 消息页签', await scene('1280 消息页签', {
     width: 1280, height: 900, hash: '',

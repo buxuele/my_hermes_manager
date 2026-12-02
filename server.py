@@ -327,8 +327,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.api_messages(qs)
         if path == "/api/board":
             return self.api_board(qs)
-        if path == "/api/favorites/names":
-            return self.api_favorite_names()
+        if path == "/api/favorites/keys":
+            return self.api_favorite_keys()
         if path == "/api/favorites":
             return self.api_favorites(qs)
         if path == "/api/overview":
@@ -383,20 +383,22 @@ class Handler(BaseHTTPRequestHandler):
             name = (payload.get("name") or "").strip()
             path = payload.get("path") or ""
             on = bool(payload.get("on", True))
-            if not name or not path:
+            if not path:
                 return self.send_json({"error": "缺少图片标识"}, 400)
+            if not safe_path(path):
+                return self.send_json({"error": "路径不合法"}, 400)
             with _lock:
                 conn = hub.connect()
                 try:
                     favorite = hub.toggle_favorite(
-                        conn, name, path,
+                        conn, path, name=name,
                         title=(payload.get("title") or "").strip(),
                         url=(payload.get("url") or "").strip(),
                         job_name=(payload.get("job_name") or "").strip(),
                         run_at=(payload.get("run_at") or "").strip(),
                         on=on,
                     )
-                    count = len(hub.favorite_names(conn))
+                    count = len(hub.favorite_paths(conn))
                 finally:
                     conn.close()
             return self.send_json({"ok": True, "on": favorite, "count": count})
@@ -453,10 +455,10 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             conn.close()
 
-    def api_favorite_names(self):
+    def api_favorite_keys(self):
         conn = hub.connect()
         try:
-            return self.send_json({"names": hub.favorite_names(conn)})
+            return self.send_json({"keys": hub.favorite_paths(conn)})
         finally:
             conn.close()
 

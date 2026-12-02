@@ -589,6 +589,9 @@ body.favorites-view .sidebar { display: none; }
 
 body.favorites-view .filterbar { display: none; }
 
+body.board-view .filterbar #chipUnread,
+body.board-view .filterbar #chipSilent { display: none; }
+
 body.favorites-view .shell { grid-template-columns: minmax(0, 1fr); max-width: none; }
 body.favorites-view .main { max-width: none; padding: 22px 32px 120px; }
 body.board-view .shell { grid-template-columns: minmax(0, 1fr); max-width: none; }
@@ -937,6 +940,9 @@ mark {
   padding: 8px 14px;
 }
 .lb-btn:hover { background: rgba(255, 255, 255, 0.26); }
+.lb-fav svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; }
+.lb-fav.on svg { fill: currentColor; }
+.favorites-view .pin.miss::before { content: "文件已丢失"; }
 
 /* ---------- 抽屉 ---------- */
 

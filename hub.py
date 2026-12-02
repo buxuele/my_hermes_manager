@@ -68,8 +68,8 @@ CREATE TABLE IF NOT EXISTS scanned_files (
 );
 
 CREATE TABLE IF NOT EXISTS favorites (
-    name       TEXT PRIMARY KEY,
-    path       TEXT NOT NULL,
+    path       TEXT PRIMARY KEY,
+    name       TEXT NOT NULL DEFAULT '',
     title      TEXT NOT NULL DEFAULT '',
     url        TEXT NOT NULL DEFAULT '',
     job_name   TEXT NOT NULL DEFAULT '',
@@ -86,7 +86,34 @@ def connect(path=None):
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.executescript(SCHEMA)
+    _ensure_favorites_schema(conn)
     return conn
+
+
+def _ensure_favorites_schema(conn):
+    """旧库的 favorites 以 name 为主键，升级到以 path 为主键。"""
+    cols = conn.execute("PRAGMA table_info(favorites)").fetchall()
+    pk = [r["name"] for r in cols if r["pk"]]
+    if pk == ["path"]:
+        return
+    conn.executescript(
+        """
+        ALTER TABLE favorites RENAME TO favorites_old;
+        CREATE TABLE favorites (
+            path       TEXT PRIMARY KEY,
+            name       TEXT NOT NULL DEFAULT '',
+            title      TEXT NOT NULL DEFAULT '',
+            url        TEXT NOT NULL DEFAULT '',
+            job_name   TEXT NOT NULL DEFAULT '',
+            run_at     TEXT NOT NULL DEFAULT '',
+            created_at REAL NOT NULL
+        );
+        INSERT OR IGNORE INTO favorites(path, name, title, url, job_name, run_at, created_at)
+            SELECT path, name, title, url, job_name, run_at, created_at FROM favorites_old;
+        DROP TABLE favorites_old;
+        """
+    )
+    conn.commit()
 
 
 def parse_ts(text):
@@ -670,46 +697,45 @@ def query_messages(
     }
 
 
-def favorite_names(conn):
-    return [r["name"] for r in conn.execute("SELECT name FROM favorites")]
+def favorite_paths(conn):
+    return [r["path"] for r in conn.execute("SELECT path FROM favorites")]
 
 
-def toggle_favorite(conn, name, path, title="", url="", job_name="", run_at="", on=True):
-    """收藏按图片文件名去重；同图只留一条。"""
-    if not name or not path:
+def toggle_favorite(conn, path, name="", title="", url="", job_name="", run_at="", on=True):
+    """收藏按图片路径去重，同名不同图不会互相覆盖。"""
+    if not path:
         raise ValueError("缺少图片标识")
     if on:
         conn.execute(
             """INSERT OR REPLACE INTO favorites
-               (name, path, title, url, job_name, run_at, created_at)
+               (path, name, title, url, job_name, run_at, created_at)
                VALUES(?, ?, ?, ?, ?, ?, ?)""",
-            (name, path, title, url, job_name, run_at, time.time()),
+            (path, name or os.path.basename(path), title, url, job_name, run_at, time.time()),
         )
     else:
-        conn.execute("DELETE FROM favorites WHERE name = ?", (name,))
+        conn.execute("DELETE FROM favorites WHERE path = ?", (path,))
     conn.commit()
-    row = conn.execute("SELECT 1 FROM favorites WHERE name = ?", (name,)).fetchone()
+    row = conn.execute("SELECT 1 FROM favorites WHERE path = ?", (path,)).fetchone()
     return bool(row)
 
 
 def query_favorites(conn, page=1, size=30):
     files = []
     for r in conn.execute("SELECT * FROM favorites ORDER BY created_at DESC"):
-        if os.path.isfile(r["path"]):
-            files.append(
-                {
-                    "key": r["name"],
-                    "name": r["name"],
-                    "path": r["path"],
-                    "title": r["title"] or r["name"],
-                    "url": r["url"],
-                    "job_name": r["job_name"],
-                    "run_at": r["run_at"],
-                    "unread": False,
-                    "missing": False,
-                    "favorited": True,
-                }
-            )
+        files.append(
+            {
+                "key": r["path"],
+                "name": r["name"] or os.path.basename(r["path"]),
+                "path": r["path"],
+                "title": r["title"] or r["name"] or os.path.basename(r["path"]),
+                "url": r["url"],
+                "job_name": r["job_name"],
+                "run_at": r["run_at"],
+                "unread": False,
+                "missing": not os.path.isfile(r["path"]),
+                "favorited": True,
+            }
+        )
     total = len(files)
     size = max(1, min(int(size), 100))
     pages = max(1, (total + size - 1) // size)
@@ -724,8 +750,19 @@ def query_favorites(conn, page=1, size=30):
     }
 
 
-def query_board(conn, page=1, size=30, job_id="", q=""):
-    """图片墙：每张图只出现一次，重复帖按最新一条保留。"""
+_BOARD_CACHE = {}
+
+
+def _board_stamp(conn):
+    row = conn.execute("SELECT COUNT(*) c, COALESCE(MAX(run_ts), 0) m FROM messages").fetchone()
+    try:
+        db = conn.execute("PRAGMA database_list").fetchone()[2] or ""
+    except Exception:
+        db = ""
+    return (db, row["c"], row["m"], get_state(conn, "last_sync", ""))
+
+
+def _build_board_pins(conn, job_id, q):
     where = ["silent = 0"]
     params = []
     if job_id:
@@ -736,27 +773,17 @@ def query_board(conn, page=1, size=30, job_id="", q=""):
         pat = like_pattern(q)
         params.extend([pat, pat])
     rows = conn.execute(
-        f"""SELECT id, job_id, job_name, run_at, run_ts, body, media, silent
+        f"""SELECT id, job_id, job_name, run_at, run_ts, body, media
             FROM messages WHERE {' AND '.join(where)}
             ORDER BY run_ts DESC, id DESC""",
         params,
     ).fetchall()
 
-    global_mark = read_watermark(conn)
-    job_marks = {}
-    for row in conn.execute("SELECT key, value FROM state WHERE key LIKE 'read_job_%'"):
-        try:
-            job_marks[row["key"][len("read_job_"):]] = float(row["value"])
-        except ValueError:
-            continue
-
     seen_names = set()
-    fav_names = set(favorite_names(conn))
     pins = []
     for r in rows:
         media = json.loads(r["media"] or "[]")
         links = LINK_RE.findall(r["body"] or "")
-        mark = max(global_mark, job_marks.get(r["job_id"], 0))
         for idx, path in enumerate(media):
             if os.path.splitext(path)[1].lower() not in IMAGE_SUFFIX:
                 continue
@@ -778,11 +805,29 @@ def query_board(conn, page=1, size=30, job_id="", q=""):
                     "url": hit[2] if hit else "",
                     "job_name": r["job_name"],
                     "run_at": r["run_at"],
-                    "unread": r["run_ts"] > mark,
-                    "missing": False,
-                    "favorited": name in fav_names,
+                    "run_ts": r["run_ts"],
+                    "job_id": r["job_id"],
                 }
             )
+    return pins
+
+
+def query_board(conn, page=1, size=30, job_id="", q=""):
+    """图片墙：每张图只出现一次，重复帖按最新一条保留。
+
+    扫描结果按库状态缓存 30 秒，收藏与未读状态每次请求现算，翻页不会重复全表解析。
+    """
+    stamp = _board_stamp(conn)
+    key = (stamp, job_id, q)
+    hit = _BOARD_CACHE.get(key)
+    if hit and time.time() - hit[0] < 30:
+        pins = hit[1]
+    else:
+        pins = _build_board_pins(conn, job_id, q)
+        _BOARD_CACHE[key] = (time.time(), pins)
+        if len(_BOARD_CACHE) > 8:
+            _BOARD_CACHE.clear()
+            _BOARD_CACHE[key] = (time.time(), pins)
 
     total = len(pins)
     size = max(1, min(int(size), 100))
@@ -790,6 +835,19 @@ def query_board(conn, page=1, size=30, job_id="", q=""):
     page = max(1, min(int(page), pages))
     start = (page - 1) * size
     items = pins[start:start + size]
+
+    fav_paths = set(favorite_paths(conn))
+    global_mark = read_watermark(conn)
+    job_marks = {}
+    for row in conn.execute("SELECT key, value FROM state WHERE key LIKE 'read_job_%'"):
+        try:
+            job_marks[row["key"][len("read_job_"):]] = float(row["value"])
+        except ValueError:
+            continue
+    for pin in items:
+        pin["favorited"] = pin["path"] in fav_paths
+        pin["unread"] = pin["run_ts"] > max(global_mark, job_marks.get(pin["job_id"], 0))
+        pin["missing"] = False
     return {"items": items, "total": total, "page": page, "pages": pages, "size": size, "unit": "张"}
 
 

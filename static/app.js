@@ -19,7 +19,7 @@ const state = {
   focusIdx: -1,
   drawerMode: '',
   drawerUrl: '',
-  favNames: new Set(),
+  favPaths: new Set(),
   lightboxCtx: null,
   ctxTarget: null,
   deletedOpen: false,
@@ -529,7 +529,9 @@ async function loadOverview() {
 
   if (state.lastContent >= 0 && data.stats.content > state.lastContent) {
     const diff = data.stats.content - state.lastContent;
-    if (state.view === 'feed' && state.page === 1 && !state.q && !state.job && !state.unread) {
+    const canAnnounce = state.view === 'board'
+      || (state.view === 'feed' && state.page === 1 && !state.q && !state.job && !state.unread);
+    if (canAnnounce) {
       $('newBarBtn').textContent = `${diff} 条新消息`;
       $('newBar').classList.remove('hidden');
     }
@@ -596,7 +598,16 @@ function imageCtx(m, idx) {
   const links = extractLinks(m.body);
   const hit = links[idx] || {};
   const missing = (m.media_missing || [])[idx];
-  return { path: m.media[idx], title: hit.title || '', url: hit.url || '', ok: !missing };
+  const path = m.media[idx];
+  return {
+    path,
+    name: path.split('/').pop(),
+    title: hit.title || '',
+    url: hit.url || '',
+    ok: !missing,
+    job_name: m.job_name || '',
+    run_at: m.run_at || '',
+  };
 }
 
 function ctxAttrs(m, idx) {
@@ -650,17 +661,29 @@ function renderBoardCols() {
   const el = $('timeline');
   const cols = boardColumns();
   const buckets = Array.from({ length: cols }, () => '');
+  const allowMissing = state.view === 'favorites';
   boardPins.forEach((pin, n) => {
-    if (pin.missing) return;
-    const ctx = { path: pin.path, title: pin.title, url: pin.url, ok: true };
-    const fav = state.favNames.has(pin.name);
-    buckets[n % cols] += `<figure class="pin${pin.unread ? ' unread' : ''}" data-ctx="${esc(JSON.stringify(ctx))}">
-        <img loading="lazy" decoding="async" src="/media?path=${encodeURIComponent(pin.path)}" alt="">
+    if (pin.missing && !allowMissing) return;
+    const ctx = {
+      path: pin.path,
+      name: pin.name,
+      title: pin.title,
+      url: pin.url,
+      ok: !pin.missing,
+      job_name: pin.job_name,
+      run_at: pin.run_at,
+    };
+    const fav = pin.favorited || state.favPaths.has(pin.path);
+    const img = pin.missing
+      ? ''
+      : `<img loading="lazy" decoding="async" src="/media?path=${encodeURIComponent(pin.path)}" alt="">`;
+    buckets[n % cols] += `<figure class="pin${pin.unread ? ' unread' : ''}${pin.missing ? ' miss' : ''}" data-ctx="${esc(JSON.stringify(ctx))}">
+        ${img}
         <figcaption>
           <span class="pin-title">${esc(pin.title || pin.job_name)}</span>
           <span class="pin-time">${fmtClock(pin.run_at)}</span>
         </figcaption>
-        <button class="pin-fav${fav ? ' on' : ''}" data-fav="${esc(pin.name)}"
+        <button class="pin-fav${fav ? ' on' : ''}" data-fav="${esc(pin.path)}"
           title="${fav ? '取消收藏' : '收藏'}" aria-label="${fav ? '取消收藏' : '收藏'}">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.7-4.4-9.3-8.2C.9 10 2.3 6.3 5.8 5.1c2-.7 4.2 0 6.2 2.2 2-2.2 4.2-2.9 6.2-2.2 3.5 1.2 4.9 4.9 3.1 7.7C18.7 16.6 12 21 12 21z"/></svg>
         </button>
@@ -910,6 +933,15 @@ async function loadMessages() {
       state.anchorPending = false;
       writeUrl('replace');
     }
+    if (state.page !== data.page) {
+      state.page = data.page;
+      writeUrl('replace');
+    }
+    (data.items || []).forEach((it) => {
+      if (!it.path) return;
+      if (it.favorited) state.favPaths.add(it.path);
+      else state.favPaths.delete(it.path);
+    });
     if (!isBoard && !isFav && !state.until && data.page === 1 && data.items.length) {
       state.until = data.items[0].run_ts;
     }
@@ -1013,6 +1045,8 @@ function openLightbox(src, ctx) {
   state.lightboxCtx = ctx || null;
   $('lbShare').classList.toggle('hidden', !(ctx && (ctx.url || ctx.title)));
   $('lbSave').classList.toggle('hidden', !ctx || !ctx.ok);
+  $('lbFav').classList.toggle('hidden', !ctx || !ctx.path);
+  refreshFavButtons();
   box.classList.remove('hidden');
 }
 
@@ -1043,36 +1077,43 @@ async function markRead() {
   }
 }
 
-async function loadFavoriteNames() {
+async function loadFavoriteKeys() {
   try {
-    const data = await api('/api/favorites/names');
-    state.favNames = new Set(data.names || []);
+    const data = await api('/api/favorites/keys');
+    state.favPaths = new Set(data.keys || []);
   } catch (err) { /* 收藏状态读不到不影响浏览 */ }
 }
 
 function refreshFavButtons() {
   document.querySelectorAll('.pin-fav').forEach((btn) => {
-    const on = state.favNames.has(btn.dataset.fav);
+    const on = state.favPaths.has(btn.dataset.fav);
     btn.classList.toggle('on', on);
     btn.title = on ? '取消收藏' : '收藏';
     btn.setAttribute('aria-label', btn.title);
   });
+  const lb = $('lbFav');
+  if (lb) {
+    const on = Boolean(state.lightboxCtx && state.favPaths.has(state.lightboxCtx.path));
+    lb.classList.toggle('on', on);
+    lb.title = on ? '取消收藏' : '收藏';
+    lb.setAttribute('aria-label', lb.title);
+  }
 }
 
-async function toggleFavorite(name) {
-  const pin = boardPins.find((p) => p.name === name);
-  if (!pin) return;
-  const on = !state.favNames.has(name);
-  if (on) state.favNames.add(name);
-  else state.favNames.delete(name);
+async function toggleFavorite(path) {
+  const pin = boardPins.find((p) => p.path === path) || state.lightboxCtx;
+  if (!pin || !pin.path) return;
+  const on = !state.favPaths.has(path);
+  if (on) state.favPaths.add(path);
+  else state.favPaths.delete(path);
   refreshFavButtons();
   try {
     await api('/api/favorite', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: pin.name,
-        path: pin.path,
+        name: pin.name || path.split('/').pop(),
+        path,
         title: pin.title || '',
         url: pin.url || '',
         job_name: pin.job_name || '',
@@ -1080,11 +1121,12 @@ async function toggleFavorite(name) {
         on,
       }),
     });
+    pin.favorited = on;
     toast(on ? '已收藏' : '已取消收藏');
     if (!on && state.view === 'favorites') loadMessages();
   } catch (err) {
-    if (on) state.favNames.delete(name);
-    else state.favNames.add(name);
+    if (on) state.favPaths.delete(path);
+    else state.favPaths.add(path);
     refreshFavButtons();
     toast('收藏失败：' + err.message);
   }
@@ -1228,6 +1270,10 @@ function bind() {
   $('lbSave').onclick = (e) => {
     e.stopPropagation();
     if (state.lightboxCtx) saveImage(state.lightboxCtx.path);
+  };
+  $('lbFav').onclick = (e) => {
+    e.stopPropagation();
+    if (state.lightboxCtx) toggleFavorite(state.lightboxCtx.path);
   };
   $('lbShare').onclick = (e) => {
     e.stopPropagation();
@@ -1385,7 +1431,7 @@ async function boot() {
   showView();
   syncControls();
   try {
-    await loadFavoriteNames();
+    await loadFavoriteKeys();
     await loadOverview();
     if (state.view === 'feed' || state.view === 'board' || state.view === 'favorites') await loadMessages();
   } catch (err) {
