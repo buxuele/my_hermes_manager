@@ -357,6 +357,31 @@ class HubTest(unittest.TestCase):
         self.assertEqual(paged["page"], 2)
         self.assertEqual([p["name"] for p in paged["items"]], ["only1.jpeg"])
 
+        hub.toggle_favorite(self.conn, "dup.jpeg", dup, on=True)
+        marked = hub.query_board(self.conn, size=10)
+        self.assertTrue(marked["items"][0]["favorited"])
+        self.assertFalse(marked["items"][1]["favorited"])
+
+    def test_favorites_toggle_list_and_flag(self):
+        path = os.path.join(self.tmp, "fav.jpeg")
+        with open(path, "wb") as fh:
+            fh.write(b"img")
+        self.assertTrue(hub.toggle_favorite(
+            self.conn, "fav.jpeg", path, title="标题", url="https://r/1",
+            job_name="r/pics", run_at="2026-10-27 00:00:00", on=True))
+        self.assertEqual(hub.favorite_names(self.conn), ["fav.jpeg"])
+        data = hub.query_favorites(self.conn)
+        self.assertEqual(data["total"], 1)
+        self.assertEqual(data["unit"], "张")
+        self.assertEqual(data["items"][0]["title"], "标题")
+        self.assertTrue(data["items"][0]["favorited"])
+        self.assertFalse(hub.toggle_favorite(self.conn, "fav.jpeg", path, on=False))
+        self.assertEqual(hub.query_favorites(self.conn)["total"], 0)
+
+        gone = os.path.join(self.tmp, "gone.jpeg")
+        hub.toggle_favorite(self.conn, "gone.jpeg", gone, on=True)
+        self.assertEqual(hub.query_favorites(self.conn)["total"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,6 +19,7 @@ const state = {
   focusIdx: -1,
   drawerMode: '',
   drawerUrl: '',
+  favNames: new Set(),
   lightboxCtx: null,
   ctxTarget: null,
   deletedOpen: false,
@@ -242,7 +243,7 @@ function deliverText(d) {
 function readUrl() {
   const p = new URLSearchParams(location.hash.slice(1));
   const view = p.get('view');
-  state.view = ['feed', 'board', 'jobs', 'apps'].includes(view) ? view : 'feed';
+  state.view = ['feed', 'board', 'favorites', 'jobs', 'apps'].includes(view) ? view : 'feed';
   state.job = p.get('job') || '';
   state.q = p.get('q') || '';
   state.unread = p.get('unread') === '1';
@@ -348,7 +349,7 @@ function renderStats() {
   const count = state.job ? (job ? job.unread || 0 : 0) : (s.unread || 0);
   $('fabCnt').textContent = count;
   $('fab').disabled = !count;
-  $('fab').classList.toggle('hidden', state.view !== 'feed' && state.view !== 'board');
+  $('fab').classList.toggle('hidden', state.view !== 'feed');
   $('fab').firstChild.nodeValue = state.job ? '把这个任务标为已读 ' : '全部标为已读 ';
 
   if (s.first_at && s.newest_at) {
@@ -528,7 +529,7 @@ async function loadOverview() {
 
   if (state.lastContent >= 0 && data.stats.content > state.lastContent) {
     const diff = data.stats.content - state.lastContent;
-    if (state.page === 1 && !state.q && !state.job && !state.unread) {
+    if (state.view === 'feed' && state.page === 1 && !state.q && !state.job && !state.unread) {
       $('newBarBtn').textContent = `${diff} 条新消息`;
       $('newBar').classList.remove('hidden');
     }
@@ -651,16 +652,18 @@ function renderBoardCols() {
   const buckets = Array.from({ length: cols }, () => '');
   boardPins.forEach((pin, n) => {
     if (pin.missing) return;
-    const ctx = { path: pin.path, title: pin.title, url: pin.url, ok: !pin.missing };
-    const img = pin.missing
-      ? ''
-      : `<img loading="lazy" decoding="async" src="/media?path=${encodeURIComponent(pin.path)}" alt="">`;
-    buckets[n % cols] += `<figure class="pin${pin.unread ? ' unread' : ''}${pin.missing ? ' miss' : ''}" data-ctx="${esc(JSON.stringify(ctx))}">
-        ${img}
+    const ctx = { path: pin.path, title: pin.title, url: pin.url, ok: true };
+    const fav = state.favNames.has(pin.name);
+    buckets[n % cols] += `<figure class="pin${pin.unread ? ' unread' : ''}" data-ctx="${esc(JSON.stringify(ctx))}">
+        <img loading="lazy" decoding="async" src="/media?path=${encodeURIComponent(pin.path)}" alt="">
         <figcaption>
           <span class="pin-title">${esc(pin.title || pin.job_name)}</span>
           <span class="pin-time">${fmtClock(pin.run_at)}</span>
         </figcaption>
+        <button class="pin-fav${fav ? ' on' : ''}" data-fav="${esc(pin.name)}"
+          title="${fav ? '取消收藏' : '收藏'}" aria-label="${fav ? '取消收藏' : '收藏'}">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.7-4.4-9.3-8.2C.9 10 2.3 6.3 5.8 5.1c2-.7 4.2 0 6.2 2.2 2-2.2 4.2-2.9 6.2-2.2 3.5 1.2 4.9 4.9 3.1 7.7C18.7 16.6 12 21 12 21z"/></svg>
+        </button>
       </figure>`;
   });
   el.innerHTML = '<div class="board">' +
@@ -678,7 +681,13 @@ function renderBoardCols() {
 
 function renderTimeline(data) {
   const el = $('timeline');
-  if (state.view === 'board') {
+  if (state.view === 'board' || state.view === 'favorites') {
+    if (!data.items.length) {
+      const label = state.view === 'favorites' ? '还没有收藏' : '没有图片';
+      el.innerHTML = `<div class="empty"><span class="big">${label}</span></div>`;
+      $('pager').innerHTML = '';
+      return;
+    }
     renderBoard(data.items, data);
     return;
   }
@@ -696,7 +705,7 @@ function renderTimeline(data) {
         loadMessages();
       };
     } else {
-      el.innerHTML = `<div class="empty"><span class="big">${state.view === 'board' ? '没有图片' : '没有消息'}</span></div>`;
+      el.innerHTML = `<div class="empty"><span class="big">${state.view === 'favorites' ? '还没有收藏' : state.view === 'board' ? '没有图片' : '没有消息'}</span></div>`;
     }
     $('pager').innerHTML = '';
     return;
@@ -881,17 +890,19 @@ async function loadMessages() {
   }
   el.setAttribute('aria-busy', 'true');
   const isBoard = state.view === 'board';
+  const isFav = state.view === 'favorites';
   const qs = new URLSearchParams({
-    page: state.page, size: state.size, job: state.job, q: state.q,
+    page: state.page, size: state.size, job: isFav ? '' : state.job, q: isFav ? '' : state.q,
   });
-  if (!isBoard) {
+  if (!isBoard && !isFav) {
     qs.set('unread', state.unread ? '1' : '0');
     qs.set('silent', state.silent ? '1' : '0');
     if (state.until) qs.set('until', String(state.until));
     if (state.msg && state.anchorPending) qs.set('anchor', state.msg);
   }
   try {
-    const data = await api((isBoard ? '/api/board?' : '/api/messages?') + qs.toString());
+    const endpoint = isFav ? '/api/favorites?' : isBoard ? '/api/board?' : '/api/messages?';
+    const data = await api(endpoint + qs.toString());
     if (seq !== state.reqSeq) return;
     const anchored = state.msg && state.anchorPending;
     if (anchored) {
@@ -899,7 +910,7 @@ async function loadMessages() {
       state.anchorPending = false;
       writeUrl('replace');
     }
-    if (!isBoard && !state.until && data.page === 1 && data.items.length) {
+    if (!isBoard && !isFav && !state.until && data.page === 1 && data.items.length) {
       state.until = data.items[0].run_ts;
     }
     state.stats = data.stats;
@@ -1032,6 +1043,53 @@ async function markRead() {
   }
 }
 
+async function loadFavoriteNames() {
+  try {
+    const data = await api('/api/favorites/names');
+    state.favNames = new Set(data.names || []);
+  } catch (err) { /* 收藏状态读不到不影响浏览 */ }
+}
+
+function refreshFavButtons() {
+  document.querySelectorAll('.pin-fav').forEach((btn) => {
+    const on = state.favNames.has(btn.dataset.fav);
+    btn.classList.toggle('on', on);
+    btn.title = on ? '取消收藏' : '收藏';
+    btn.setAttribute('aria-label', btn.title);
+  });
+}
+
+async function toggleFavorite(name) {
+  const pin = boardPins.find((p) => p.name === name);
+  if (!pin) return;
+  const on = !state.favNames.has(name);
+  if (on) state.favNames.add(name);
+  else state.favNames.delete(name);
+  refreshFavButtons();
+  try {
+    await api('/api/favorite', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: pin.name,
+        path: pin.path,
+        title: pin.title || '',
+        url: pin.url || '',
+        job_name: pin.job_name || '',
+        run_at: pin.run_at || '',
+        on,
+      }),
+    });
+    toast(on ? '已收藏' : '已取消收藏');
+    if (!on && state.view === 'favorites') loadMessages();
+  } catch (err) {
+    if (on) state.favNames.delete(name);
+    else state.favNames.add(name);
+    refreshFavButtons();
+    toast('收藏失败：' + err.message);
+  }
+}
+
 async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
@@ -1053,10 +1111,12 @@ async function copyText(text) {
 function showView() {
   document.body.dataset.view = state.view;
   document.body.classList.toggle('board-view', state.view === 'board');
-  $('viewFeed').classList.toggle('hidden', state.view !== 'feed' && state.view !== 'board');
+  document.body.classList.toggle('favorites-view', state.view === 'favorites');
+  const wall = state.view === 'board' || state.view === 'favorites';
+  $('viewFeed').classList.toggle('hidden', state.view !== 'feed' && !wall);
   $('viewJobs').classList.toggle('hidden', state.view !== 'jobs');
   $('viewApps').classList.toggle('hidden', state.view !== 'apps');
-  $('fab').classList.toggle('hidden', state.view !== 'feed' && state.view !== 'board');
+  $('fab').classList.toggle('hidden', state.view !== 'feed');
 }
 
 function goView(view, push) {
@@ -1071,7 +1131,7 @@ function goView(view, push) {
   showView();
   syncControls();
   writeUrl(push ? 'push' : 'replace');
-  if (view === 'feed' || view === 'board') loadMessages();
+  if (view === 'feed' || view === 'board' || view === 'favorites') loadMessages();
   if (view === 'jobs') renderTasks();
   if (view === 'apps') renderApps();
   window.scrollTo({ top: 0 });
@@ -1216,6 +1276,12 @@ function bind() {
   });
 
   $('timeline').addEventListener('click', (e) => {
+    const fav = e.target.closest('.pin-fav');
+    if (fav) {
+      e.stopPropagation();
+      toggleFavorite(fav.dataset.fav);
+      return;
+    }
     const doc = e.target.closest('.media-doc');
     if (doc) {
       openReader(decodeURIComponent(doc.dataset.path), doc.dataset.name);
@@ -1277,7 +1343,7 @@ function bind() {
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
-      if (state.view === 'board') renderBoardCols();
+      if (state.view === 'board' || state.view === 'favorites') renderBoardCols();
     }, 200);
   });
 
@@ -1286,7 +1352,7 @@ function bind() {
     $('searchInput').value = state.q;
     showView();
     syncControls();
-    if (state.view === 'feed' || state.view === 'board') loadMessages();
+    if (state.view === 'feed' || state.view === 'board' || state.view === 'favorites') loadMessages();
     if (state.view === 'jobs') renderTasks();
     if (state.view === 'apps') renderApps();
   });
@@ -1302,7 +1368,7 @@ async function manualSync() {
     state.until = null;
     $('newBar').classList.add('hidden');
     await loadOverview();
-    if (state.view === 'feed' || state.view === 'board') await loadMessages();
+    if (state.view === 'feed' || state.view === 'board' || state.view === 'favorites') await loadMessages();
   } catch (err) {
     toast('同步失败：' + err.message);
   } finally {
@@ -1319,8 +1385,9 @@ async function boot() {
   showView();
   syncControls();
   try {
+    await loadFavoriteNames();
     await loadOverview();
-    if (state.view === 'feed' || state.view === 'board') await loadMessages();
+    if (state.view === 'feed' || state.view === 'board' || state.view === 'favorites') await loadMessages();
   } catch (err) {
     const box = state.view === 'apps' ? $('appsGrid') : state.view === 'jobs' ? $('jobsGrid') : $('timeline');
     box.innerHTML = `<div class="empty"><span class="big">读取失败</span>${esc(err.message)}<button class="btn-sm" id="retryBoot">重试</button></div>`;

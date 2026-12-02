@@ -67,6 +67,9 @@ const PROBE = `(() => {
     vw: innerWidth,
     bodyDisplay: getComputedStyle(document.body).display,
     topbarW: topbar.width,
+    topbarH: topbar.height,
+    favs: document.querySelectorAll('.pin-fav').length,
+    tabs: document.querySelectorAll('.tab').length,
     brandRight: brand.right,
     brandBottom: brand.bottom,
     tabsLeft: tabs.left,
@@ -106,6 +109,8 @@ async function scene(name, { width, height, mobile, hash, expect }) {
 
   if (m.bodyDisplay !== 'block') fail(name, `body 应为 block，实际 ${m.bodyDisplay}（类名撞样式会让整页变成 flex）`);
   if (Math.abs(m.topbarW - m.clientW) > 1) fail(name, `顶栏宽应等于可视宽 ${m.clientW}，实际 ${Math.round(m.topbarW)}`);
+  if (m.topbarH > (mobile ? 80 : 50)) fail(name, `顶栏高 ${Math.round(m.topbarH)} 超过上限`);
+  if (expect.tabs && m.tabs !== expect.tabs) fail(name, `页签应 ${expect.tabs} 个，实际 ${m.tabs}`);
   if (m.scrollW > m.clientW + 1) fail(name, `横向溢出：scrollWidth ${m.scrollW} > 可视宽 ${m.clientW}`);
   if (expect.tabsCentered) {
     if (Math.abs(m.tabsCenter - m.clientW / 2) > 3) fail(name, `页签应居中于 ${m.clientW / 2}，实际 ${Math.round(m.tabsCenter)}`);
@@ -117,6 +122,8 @@ async function scene(name, { width, height, mobile, hash, expect }) {
   if (expect.cols && m.cols !== expect.cols) fail(name, `列数应 ${expect.cols}，实际 ${m.cols}`);
   const dups = m.pinNames.filter((n, i) => n && m.pinNames.indexOf(n) !== i);
   if (expect.cols && dups.length) fail(name, `图片墙出现重复图片：${dups[0]} 共 ${dups.length} 张`);
+  if (expect.cols && m.favs !== m.pinNames.length) fail(name, `爱心按钮应 ${m.pinNames.length} 个，实际 ${m.favs}`);
+  if (expect.pinsMin && m.pinNames.length < expect.pinsMin) fail(name, `收藏页至少应有 ${expect.pinsMin} 张，实际 ${m.pinNames.length}`);
   if (expect.msgs && m.msgs < 1) fail(name, '列表没有消息');
   if (expect.sidebar && m.sidebar === 'none') fail(name, '消息页侧栏不应隐藏');
   if (expect.active && m.active !== expect.active) fail(name, `当前页签应 ${expect.active}，实际 ${m.active}`);
@@ -210,7 +217,15 @@ async function main() {
   const scenes = [];
   scenes.push(['1280 图片页签', await scene('1280 图片页签', {
     width: 1280, height: 900, hash: `view=board&job=${pics}`,
-    expect: { rows: true, tabsCentered: true, cols: 5, active: '图片' },
+    expect: { rows: true, tabsCentered: true, cols: 5, active: '图片', tabs: 5 },
+  })]);
+  await evaluate("document.querySelector('.pin-fav').click()");
+  await sleep(700);
+  const favOn = await evaluate("Boolean(document.querySelector('.pin-fav.on'))");
+  if (!favOn) fail('1280 图片页签', '点击爱心后没有点亮收藏状态');
+  scenes.push(['1280 收藏页', await scene('1280 收藏页', {
+    width: 1280, height: 900, hash: 'view=favorites',
+    expect: { rows: true, tabsCentered: true, cols: 5, active: '收藏', pinsMin: 1 },
   })]);
   scenes.push(['1600 图片页签', await scene('1600 图片页签', {
     width: 1600, height: 900, hash: `view=board&job=${pics}`,

@@ -6,6 +6,7 @@ Hermes 定时任务的消息时间线，外加独立应用面板。界面标题 
 
 1. 时间线：全部任务消息按天倒序，未读有标记，长消息可折叠。
 2. 图片墙：独立页签，4 到 6 列瀑布流随窗口宽度自适应并铺满整屏，每张图片只出现一次，按帖子自动去重，右键可保存原图、分享到 X。
+3. 收藏：每张图右下角一个爱心，点亮即收藏；收藏页按收藏时间展示全部收藏，收藏存在本机 SQLite。
 2. 检索与筛选：按任务、关键词、未读、静默轮次筛选，搜索词高亮，分页显示总数。
 3. 任务健康：调度、投递目标、24 小时运行与产出、下次运行、失败连击与原始错误。
 4. 已读水位：全局或单个任务标为已读，减少重复阅读。
@@ -52,6 +53,10 @@ cd my_hermes_manager
 r/pics 图片墙：
 
 ![图片墙](效果图/11-图片墙.png)
+
+收藏页：
+
+![收藏](效果图/17-收藏.png)
 
 ## 配置
 
@@ -113,6 +118,9 @@ apps 每项字段：
 |---|---|---|
 | GET | /api/messages?page=1&size=30&job=&q=&unread=0&silent=0&until=&anchor= | 分页消息，anchor 定位到某条消息所在页 |
 | GET | /api/board?page=1&size=30&job=&q= | 图片墙，按图片去重后分页 |
+| GET | /api/favorites?page=1&size=30 | 收藏列表 |
+| GET | /api/favorites/names | 收藏图片名列表 |
+| POST | /api/favorite | 收藏或取消收藏，body 传 name、path、title、url、on |
 | GET | /api/overview | 统计、任务健康度、应用状态 |
 | GET | /api/apps | 应用清单与状态 |
 | GET | /api/apps/<key>/files | 内容类应用的文件列表 |

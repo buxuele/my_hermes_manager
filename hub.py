@@ -66,6 +66,16 @@ CREATE TABLE IF NOT EXISTS scanned_files (
     mtime REAL NOT NULL,
     size  INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS favorites (
+    name       TEXT PRIMARY KEY,
+    path       TEXT NOT NULL,
+    title      TEXT NOT NULL DEFAULT '',
+    url        TEXT NOT NULL DEFAULT '',
+    job_name   TEXT NOT NULL DEFAULT '',
+    run_at     TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL
+);
 """
 
 
@@ -660,6 +670,60 @@ def query_messages(
     }
 
 
+def favorite_names(conn):
+    return [r["name"] for r in conn.execute("SELECT name FROM favorites")]
+
+
+def toggle_favorite(conn, name, path, title="", url="", job_name="", run_at="", on=True):
+    """收藏按图片文件名去重；同图只留一条。"""
+    if not name or not path:
+        raise ValueError("缺少图片标识")
+    if on:
+        conn.execute(
+            """INSERT OR REPLACE INTO favorites
+               (name, path, title, url, job_name, run_at, created_at)
+               VALUES(?, ?, ?, ?, ?, ?, ?)""",
+            (name, path, title, url, job_name, run_at, time.time()),
+        )
+    else:
+        conn.execute("DELETE FROM favorites WHERE name = ?", (name,))
+    conn.commit()
+    row = conn.execute("SELECT 1 FROM favorites WHERE name = ?", (name,)).fetchone()
+    return bool(row)
+
+
+def query_favorites(conn, page=1, size=30):
+    files = []
+    for r in conn.execute("SELECT * FROM favorites ORDER BY created_at DESC"):
+        if os.path.isfile(r["path"]):
+            files.append(
+                {
+                    "key": r["name"],
+                    "name": r["name"],
+                    "path": r["path"],
+                    "title": r["title"] or r["name"],
+                    "url": r["url"],
+                    "job_name": r["job_name"],
+                    "run_at": r["run_at"],
+                    "unread": False,
+                    "missing": False,
+                    "favorited": True,
+                }
+            )
+    total = len(files)
+    size = max(1, min(int(size), 100))
+    pages = max(1, (total + size - 1) // size)
+    page = max(1, min(int(page), pages))
+    return {
+        "items": files[(page - 1) * size: page * size],
+        "total": total,
+        "page": page,
+        "pages": pages,
+        "size": size,
+        "unit": "张",
+    }
+
+
 def query_board(conn, page=1, size=30, job_id="", q=""):
     """图片墙：每张图只出现一次，重复帖按最新一条保留。"""
     where = ["silent = 0"]
@@ -687,6 +751,7 @@ def query_board(conn, page=1, size=30, job_id="", q=""):
             continue
 
     seen_names = set()
+    fav_names = set(favorite_names(conn))
     pins = []
     for r in rows:
         media = json.loads(r["media"] or "[]")
@@ -715,6 +780,7 @@ def query_board(conn, page=1, size=30, job_id="", q=""):
                     "run_at": r["run_at"],
                     "unread": r["run_ts"] > mark,
                     "missing": False,
+                    "favorited": name in fav_names,
                 }
             )
 

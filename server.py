@@ -327,6 +327,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.api_messages(qs)
         if path == "/api/board":
             return self.api_board(qs)
+        if path == "/api/favorites/names":
+            return self.api_favorite_names()
+        if path == "/api/favorites":
+            return self.api_favorites(qs)
         if path == "/api/overview":
             return self.api_overview()
         if path == "/api/apps":
@@ -367,6 +371,35 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     conn.close()
             return self.send_json({"ok": True, "job": job_id, "unread": unread, "total_unread": total_unread})
+        if parsed.path == "/api/favorite":
+            payload = {}
+            if raw:
+                try:
+                    payload = json.loads(raw)
+                except ValueError:
+                    payload = {}
+            if not isinstance(payload, dict):
+                payload = {}
+            name = (payload.get("name") or "").strip()
+            path = payload.get("path") or ""
+            on = bool(payload.get("on", True))
+            if not name or not path:
+                return self.send_json({"error": "缺少图片标识"}, 400)
+            with _lock:
+                conn = hub.connect()
+                try:
+                    favorite = hub.toggle_favorite(
+                        conn, name, path,
+                        title=(payload.get("title") or "").strip(),
+                        url=(payload.get("url") or "").strip(),
+                        job_name=(payload.get("job_name") or "").strip(),
+                        run_at=(payload.get("run_at") or "").strip(),
+                        on=on,
+                    )
+                    count = len(hub.favorite_names(conn))
+                finally:
+                    conn.close()
+            return self.send_json({"ok": True, "on": favorite, "count": count})
         if parsed.path == "/api/sync":
             added = run_sync()
             conn = hub.connect()
@@ -406,6 +439,24 @@ class Handler(BaseHTTPRequestHandler):
             data = hub.query_board(conn, page=page, size=size, job_id=job_id, q=q)
             data["stats"] = hub.stats(conn)
             return self.send_json(data)
+        finally:
+            conn.close()
+
+    def api_favorites(self, qs):
+        page = int_param(qs, "page", 1, 1, 100000)
+        size = int_param(qs, "size", 30, 1, 100)
+        conn = hub.connect()
+        try:
+            data = hub.query_favorites(conn, page=page, size=size)
+            data["stats"] = hub.stats(conn)
+            return self.send_json(data)
+        finally:
+            conn.close()
+
+    def api_favorite_names(self):
+        conn = hub.connect()
+        try:
+            return self.send_json({"names": hub.favorite_names(conn)})
         finally:
             conn.close()
 
