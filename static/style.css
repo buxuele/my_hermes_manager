@@ -270,6 +270,8 @@ body[data-view="apps"] .main { max-width: 1120px; }
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
 }
+.stat-cell b.bad { color: var(--danger); }
+.stat-cell b.warn { color: var(--warn); }
 .stat-cell span { font-size: 13px; color: var(--muted); letter-spacing: 0.04em; }
 
 .job-list { list-style: none; margin: 0; padding: 0; }
@@ -308,16 +310,6 @@ body[data-view="apps"] .main { max-width: 1120px; }
 }
 .job-item .jnum.has { color: var(--brand); font-weight: 600; }
 .job-item.is-deleted .jname { color: var(--muted); }
-
-.status-dot {
-  width: 7px; height: 7px;
-  border-radius: 50%;
-  background: #b9b4c6;
-  flex: 0 0 auto;
-}
-.status-dot.ok { background: var(--green); }
-.status-dot.bad { background: var(--danger); }
-.status-dot.warn { background: #b07a00; }
 
 .job-group {
   display: flex;
@@ -447,15 +439,6 @@ body[data-view="apps"] .main { max-width: 1120px; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.msg-job::before {
-  content: "";
-  width: 7px; height: 7px;
-  border-radius: 50%;
-  background: #c9c3d6;
-  margin-right: 8px;
-  flex: 0 0 auto;
-}
-.msg.unread .msg-job::before { background: var(--brand); }
 .msg-time {
   margin-left: auto;
   font-family: var(--font-mono);

@@ -48,13 +48,13 @@ function applyTheme(name, save) {
 }
 
 const STATUS = {
-  ok: { label: '正常', dot: 'ok', cls: 'ok' },
-  error: { label: '故障', dot: 'bad', cls: 'bad' },
-  stalled: { label: '停摆', dot: 'bad', cls: 'bad' },
-  quiet: { label: '久无产出', dot: 'warn', cls: 'warn' },
-  paused: { label: '已暂停', dot: '', cls: '' },
-  nofile: { label: '无留档', dot: '', cls: '' },
-  orphan: { label: '已删除', dot: '', cls: '' },
+  ok: { label: '正常', cls: 'ok' },
+  error: { label: '故障', cls: 'bad' },
+  stalled: { label: '停摆', cls: 'bad' },
+  quiet: { label: '久无产出', cls: 'warn' },
+  paused: { label: '已暂停', cls: '' },
+  nofile: { label: '无留档', cls: '' },
+  orphan: { label: '已删除', cls: '' },
 };
 
 async function api(path, opts) {
@@ -299,14 +299,13 @@ function renderJobs() {
     const meta = STATUS[job.status] || STATUS.ok;
     const unread = job.unread || 0;
     return `<li><button class="job-item${state.job === job.id ? ' active' : ''}${extra || ''}" data-job="${esc(job.id)}">
-      <span class="status-dot ${meta.dot}"></span>
       <span class="jname">${esc(job.name)}</span>
       <span class="jnum${unread ? ' has' : ''}">${unread}</span>
     </button></li>`;
   };
 
   let html = `<li><button class="job-item${state.job === '' ? ' active' : ''}" data-job="">
-    <span class="status-dot"></span><span class="jname">全部任务</span>
+    <span class="jname">全部任务</span>
     <span class="jnum${state.stats.unread ? ' has' : ''}">${state.stats.unread || 0}</span>
   </button></li>`;
   html += active.map((j) => row(j)).join('');
@@ -339,7 +338,11 @@ function renderStats() {
   const s = state.stats;
   $('statContent').textContent = s.content || 0;
   $('statUnread').textContent = s.unread || 0;
+  const faults = (state.health.error || 0) + (state.health.stalled || 0);
+  const quiet = state.health.quiet || 0;
   $('statAttention').textContent = state.health.attention || 0;
+  $('statAttention').classList.toggle('bad', faults > 0);
+  $('statAttention').classList.toggle('warn', !faults && quiet > 0);
 
   const pill = $('unreadPill');
   pill.textContent = s.unread || 0;
@@ -418,7 +421,6 @@ function renderTasks() {
     const path = j.script ? `<p class="jc-path">${esc(j.script)}</p>` : '';
     return `<article class="job-card${meta.cls ? ' ' + meta.cls : ''}">
       <div class="jc-top">
-        <span class="status-dot ${meta.dot}"></span>
         <h3>${esc(j.name)}</h3>
         <span class="jc-badge ${meta.cls}">${meta.label}</span>
       </div>
